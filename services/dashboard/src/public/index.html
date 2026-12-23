@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<!--
+  OSINT Commander — Sovereign OSINT Enrichment & Tool-Chaining Cockpit
+  Copyright (c) 2026 Joerg 'PD8JO' Stephan
+  SPDX-License-Identifier: Apache-2.0
+-->
+<html lang="en" data-fs="1" data-hc="0">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OSINT Commander | Sovereign Threat &amp; Infrastructure Enricher</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    (function () {
+      const fs = localStorage.getItem('oc_fs') || '1';
+      const hc = localStorage.getItem('oc_hc') || '0';
+      document.documentElement.setAttribute('data-fs', fs);
+      document.documentElement.setAttribute('data-hc', hc);
+    })();
+  </script>
+</head>
+<body>
+  <!-- Sticky Top Header with 3px Spectrum Ribbon + Mandatory A/A+/A++ & Contrast Slider -->
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">🛰️</div>
+        <div>
+          <h1 id="brand-org-name">OSINT <span class="brand-accent">Commander</span></h1>
+          <div class="brand-sub" id="topbar-view-title">Investigate &amp; Tool Chaining</div>
+        </div>
+      </div>
+
+      <div class="header-tools">
+        <span class="badge badge-clean" id="socket-status-badge">● LIVE</span>
+
+        <!-- Mandatory Text-Size Control: A (16px default) / A+ (18px) / A++ (21px) -->
+        <div class="fs-control" role="group" aria-label="Text size">
+          <button type="button" class="fs-btn" data-fs-step="1" aria-pressed="true" title="Standard text (16px)">A</button>
+          <button type="button" class="fs-btn" data-fs-step="2" aria-pressed="false" title="Large text (18px)">A+</button>
+          <button type="button" class="fs-btn" data-fs-step="3" aria-pressed="false" title="Extra large text (21px)">A++</button>
+        </div>
+
+        <!-- Mandatory Always-Present High-Contrast Slider (0..3) -->
+        <div class="hc-control">
+          <label for="hc-slider">Contrast</label>
+          <input type="range" id="hc-slider" class="hc-slider" min="0" max="3" step="1" value="0" aria-label="High contrast level 0 to 3" />
+          <span class="hc-val" id="hc-val">0</span>
+        </div>
+
+        <!-- Right-Side Collapsible Menu Toggle -->
+        <button type="button" class="menu-toggle-btn" id="btn-toggle-sidebar" aria-expanded="true" aria-controls="nav-right" title="Toggle right-side navigation menu">
+          ☰ Menu
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace + Mandatory Right-Side Collapsible Menu -->
+  <div class="app-layout" id="app-layout">
+    <main class="app-main">
+      <!-- ================================================================ -->
+      <!-- VIEW 1: INVESTIGATE & TOOL CHAINING                              -->
+      <!-- ================================================================ -->
+      <section class="view-panel active" id="view-investigate">
+        <div class="hero-card">
+          <div style="margin-bottom: 0.85rem;">
+            <h2>Observable Enrichment &amp; Automatic Tool Chaining</h2>
+            <p style="font-size: 0.88rem; color: var(--tx2); margin-top: 0.25rem;">
+              Enter an IP, Domain, URL, Email, or File Hash. OSINT Commander auto-detects the type and chains relevant tools (WHOIS/RDAP, PTR/DNS, BGP ASN/Geo, DNSBL/Tor, Shodan InternetDB, TLS/HTTP, crt.sh, plus configured 3rd-party APIs).
+            </p>
+          </div>
+
+          <form id="investigate-form">
+            <div class="search-row">
+              <div class="search-input-wrap">
+                <input
+                  type="text"
+                  id="observable-input"
+                  class="form-control"
+                  placeholder="e.g. 8.8.8.8, 1.1.1.1, github.com, https://example.com, security@github.com, or SHA-256..."
+                  autocomplete="off"
+                  required
+                />
+                <span class="badge badge-muted detect-pill" id="live-detect-badge">AUTO</span>
+              </div>
+              <button type="submit" class="btn btn-primary" id="btn-run-enrich">
+                ▶ Enrich &amp; Chain
+              </button>
+            </div>
+
+            <div class="options-bar">
+              <div class="options-group">
+                <label>
+                  Chain Depth:
+                  <select id="opt-chain-depth" class="form-control">
+                    <option value="1">1 (Direct Only)</option>
+                    <option value="2" selected>2 (Auto Pivot)</option>
+                    <option value="3">3 (Deep Chain)</option>
+                  </select>
+                </label>
+                <label>
+                  <input type="checkbox" id="opt-active-probing" checked />
+                  TLS/HTTP Inspection
+                </label>
+                <label>
+                  <input type="checkbox" id="opt-bypass-cache" />
+                  Bypass Cache
+                </label>
+              </div>
+
+              <div class="quick-chips">
+                <span style="font-size: 0.78rem;">Try:</span>
+                <button type="button" class="chip" data-sample="8.8.8.8">8.8.8.8</button>
+                <button type="button" class="chip" data-sample="1.1.1.1">1.1.1.1</button>
+                <button type="button" class="chip" data-sample="github.com">github.com</button>
+                <button type="button" class="chip" data-sample="185.220.101.5">185.220.101.5</button>
+                <button type="button" class="chip" data-sample="security@github.com">security@github.com</button>
+              </div>
+            </div>
+          </form>
+        </div>
+
+        <!-- Live Terminal Pipeline Stream (#040807) -->
+        <div class="live-stream-card" id="live-stream-card" style="display: none;">
+          <div class="live-stream-head">
+            <span class="mono" style="font-size: 0.82rem; font-weight: 700;">&gt;_ LIVE ENRICHMENT PIPELINE</span>
+            <span class="badge badge-medium" id="stream-status-pill">● RUNNING</span>
+          </div>
+          <div class="stream-log" id="stream-log"></div>
+        </div>
+
+        <!-- Results Container -->
+        <div id="investigation-results" style="display: none;">
+          <div class="summary-grid">
+            <div class="card risk-gauge-card">
+              <div class="risk-score-circle" id="res-risk-circle">
+                <div class="risk-score-num" id="res-risk-score">0</div>
+                <div class="risk-score-sub">/ 100 RISK</div>
+              </div>
+              <div id="res-verdict-badge"></div>
+              <div class="mono" style="font-size: 0.76rem; color: var(--tx2);" id="res-duration-label"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div style="display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap;">
+                    <span class="badge badge-purple" id="res-type-badge">IP</span>
+                    <h3 class="mono" id="res-observable-title" style="font-size: 1.12rem; word-break: break-all;">—</h3>
+                  </div>
+                  <div class="mono" style="font-size: 0.78rem; color: var(--tx2); margin-top: 0.25rem;">
+                    Defanged: <span id="res-defanged"></span>
+                  </div>
+                </div>
+                <div style="display: flex; gap: 0.45rem; flex-wrap: wrap;">
+                  <button type="button" class="btn btn-sm" id="btn-copy-defanged">📋 Defanged</button>
+                  <button type="button" class="btn btn-sm" id="btn-export-md">📝 Export MD</button>
+                  <button type="button" class="btn btn-sm" id="btn-export-json">⬇ JSON</button>
+                  <button type="button" class="btn btn-sm btn-secondary" id="btn-toggle-raw">{ } Raw</button>
+                </div>
+              </div>
+
+              <div class="meta-stats-row">
+                <div class="mini-stat">
+                  <div class="mini-stat-label">Chained Nodes</div>
+                  <div class="mini-stat-val" id="stat-nodes">0</div>
+                </div>
+                <div class="mini-stat">
+                  <div class="mini-stat-label">Chain Links</div>
+                  <div class="mini-stat-val" id="stat-edges">0</div>
+                </div>
+                <div class="mini-stat">
+                  <div class="mini-stat-label">Tools Executed</div>
+                  <div class="mini-stat-val" id="stat-providers">0</div>
+                </div>
+                <div class="mini-stat">
+                  <div class="mini-stat-label">Cache Hits</div>
+                  <div class="mini-stat-val" id="stat-cache">0</div>
+                </div>
+              </div>
+
+              <div id="risk-factors-section" style="margin-top: 1rem;">
+                <div class="mono" style="font-size: 0.76rem; font-weight: 700; text-transform: uppercase; color: var(--tx2); margin-bottom: 0.5rem;">
+                  Explainable Risk Signals
+                </div>
+                <div id="risk-factors-list" style="display: flex; flex-direction: column; gap: 0.45rem;"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- On-Demand 3rd-Party Enrichment Bar -->
+          <div class="ondemand-bar" id="ondemand-bar">
+            <strong style="font-size: 0.84rem; color: var(--tx2); margin-right: 0.3rem;">🧩 3rd-Party Enrichers:</strong>
+            <div id="ondemand-buttons" style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;"></div>
+          </div>
+
+          <!-- Interactive Chain Graph -->
+          <div class="card chain-graph-wrap">
+            <div class="card-header">
+              <div class="card-title">⛓️ Discovered Observable Chain Graph</div>
+              <span style="font-size: 0.82rem; color: var(--tx2);">Select any node to inspect findings, or click <strong>Pivot</strong> to run a full investigation on it</span>
+            </div>
+            <div class="chain-layers" id="chain-layers"></div>
+          </div>
+
+          <!-- Active Node Provider Results -->
+          <div class="view-header-bar">
+            <h3>🔬 Enrichment Findings for <span class="mono" style="color: var(--em-b);" id="active-node-label">—</span></h3>
+            <button type="button" class="btn btn-sm btn-secondary" id="btn-pivot-active" style="display: none;">
+              🎯 Pivot Full Investigation on This Observable
+            </button>
+          </div>
+          <div class="results-grid" id="provider-results-grid"></div>
+
+          <!-- Raw JSON Drawer -->
+          <div class="card card-accent-gold" id="raw-json-card" style="display: none; margin-top: 1.2rem;">
+            <div class="card-header">
+              <div class="card-title">{ } Full Investigation JSON Payload</div>
+              <button type="button" class="btn btn-sm" id="btn-copy-json">📋 Copy JSON</button>
+            </div>
+            <pre class="raw-json-pre mono" id="raw-json-pre"></pre>
+          </div>
+        </div>
+
+        <!-- Initial Empty State -->
+        <div class="card empty-state" id="investigate-empty">
+          <div class="empty-icon" aria-hidden="true">🛰️</div>
+          <h3 style="color: var(--tx); margin-bottom: 0.4rem;">Ready for OSINT Enrichment</h3>
+          <p style="max-width: 580px; margin: 0 auto; font-size: 0.9rem; line-height: 1.6;">
+            Submit any IP address, domain, URL, email, or file hash above. Sovereign keyless tools run immediately and automatically pivot across discovered infrastructure. Configure VirusTotal, AbuseIPDB, Shodan, OTX, GreyNoise, IPinfo, or URLScan in the right-side menu under <strong>3rd-Party &amp; Providers</strong>.
+          </p>
+        </div>
+      </section>
+
+      <!-- ================================================================ -->
+      <!-- VIEW 2: INVESTIGATION HISTORY                                    -->
+      <!-- ================================================================ -->
+      <section class="view-panel" id="view-history">
+        <div class="card card-accent-blue">
+          <div class="card-header">
+            <div class="card-title">🗂️ Investigation History</div>
+            <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;">
+              <input type="text" id="history-search" class="form-control" placeholder="Filter observables..." style="width: 220px;" />
+              <select id="history-type-filter" class="form-control" style="width: auto;">
+                <option value="">All Types</option>
+                <option value="ip">IP</option>
+                <option value="domain">Domain</option>
+                <option value="url">URL</option>
+                <option value="email">Email</option>
+                <option value="hash">Hash</option>
+              </select>
+              <button type="button" class="btn btn-sm" id="btn-refresh-history">↻ Refresh</button>
+            </div>
+          </div>
+          <div style="overflow-x: auto;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Observable</th>
+                  <th>Type</th>
+                  <th>Risk Score</th>
+                  <th>Verdict</th>
+                  <th>Chain</th>
+                  <th>Duration</th>
+                  <th>Timestamp</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="history-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================ -->
+      <!-- VIEW 3: 3RD-PARTY & SOVEREIGN PROVIDERS CONFIGURATION            -->
+      <!-- ================================================================ -->
+      <section class="view-panel" id="view-integrations">
+        <div style="margin-bottom: 1.15rem;">
+          <h2>🧩 3rd-Party Enrichment Providers (API Keys)</h2>
+          <p style="font-size: 0.88rem; color: var(--tx2); margin-top: 0.25rem;">
+            Configure external threat intelligence APIs including VirusTotal, AbuseIPDB, Shodan, AlienVault OTX, GreyNoise, IPinfo, and URLScan.
+            Choose <strong>Auto-Chain</strong> to enrich automatically or <strong>On-Demand</strong> to conserve API quota.
+          </p>
+        </div>
+        <div class="integrations-grid" id="third-party-grid"></div>
+
+        <div style="margin-top: 2rem; margin-bottom: 1.15rem; border-top: var(--bw) solid var(--bd); padding-top: 1.4rem;">
+          <h2>🌐 Sovereign Keyless OSINT Tools</h2>
+          <p style="font-size: 0.88rem; color: var(--tx2); margin-top: 0.25rem;">
+            Built-in open-source &amp; passive engines that operate out-of-the-box with zero mandatory API keys.
+          </p>
+        </div>
+        <div class="integrations-grid" id="sovereign-grid"></div>
+      </section>
+
+      <!-- ================================================================ -->
+      <!-- VIEW 4: CHAIN & CACHE POLICY                                     -->
+      <!-- ================================================================ -->
+      <section class="view-panel" id="view-settings">
+        <div class="card card-accent-purple" style="max-width: 740px;">
+          <div class="card-header">
+            <div class="card-title">⛓️ Chaining &amp; Caching Policy</div>
+          </div>
+          <form id="settings-form" style="display: flex; flex-direction: column; gap: 1rem;">
+            <div class="form-group">
+              <label for="set-max-depth">Default Tool Chain Depth (1–3)</label>
+              <input type="number" id="set-max-depth" class="form-control mono" min="1" max="3" value="2" />
+              <span style="font-size: 0.78rem; color: var(--tx2);">
+                Depth 1 enriches only the submitted observable. Depth 2 pivots automatically to PTR domains, TLS SANs, DNS A IPs, URL hosts, and email domains.
+              </span>
+            </div>
+
+            <div class="form-group">
+              <label for="set-max-nodes">Max Chained Observables per Investigation (1–25)</label>
+              <input type="number" id="set-max-nodes" class="form-control mono" min="1" max="25" value="10" />
+            </div>
+
+            <div class="form-group">
+              <label for="set-cache-ttl">Redis Enrichment Cache TTL (seconds)</label>
+              <input type="number" id="set-cache-ttl" class="form-control mono" min="0" max="86400" value="1800" />
+              <span style="font-size: 0.78rem; color: var(--tx2);">
+                Protects 3rd-party API quotas (default 1800s = 30 min). Set to 0 to disable caching.
+              </span>
+            </div>
+
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.85rem; background: var(--term); border-radius: var(--r-sm); border: var(--bw) solid var(--bd);">
+              <div>
+                <strong style="font-size: 0.9rem;">Enable Active TLS / HTTP Probing by Default</strong>
+                <div style="font-size: 0.8rem; color: var(--tx2);">Inspects target port 443 TLS certs &amp; HTTP headers (always SSRF-protected against private networks).</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="set-active-probing" checked />
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div style="display: flex; gap: 0.75rem; justify-content: space-between; flex-wrap: wrap; padding-top: 0.4rem;">
+              <button type="button" class="btn btn-danger" id="btn-flush-cache">✕ Flush Redis Cache</button>
+              <button type="submit" class="btn btn-primary">✓ Save Policy</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- ================================================================ -->
+      <!-- VIEW 4B: API TOKENS & WEBHOOKS                                   -->
+      <!-- ================================================================ -->
+      <section class="view-panel" id="view-api">
+        <div style="margin-bottom: 1.15rem;">
+          <h2>🔑 External REST API Tokens &amp; Webhooks</h2>
+          <p style="font-size: 0.88rem; color: var(--tx2); margin-top: 0.25rem;">
+            Query OSINT Commander programmatically from SIEMs, SOARs, n8n, scripts, or alert pipelines using scoped Bearer / <code>X-API-Key</code> tokens and signed webhooks.
+          </p>
+        </div>
+
+        <!-- One-time newly created token reveal -->
+        <div class="card card-accent-gold" id="new-token-reveal" style="display: none; margin-bottom: 1.15rem;">
+          <div class="card-header">
+            <div class="card-title">✓ New API Token Created — Copy Now (Shown Once)</div>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-copy-new-token">📋 Copy Token</button>
+          </div>
+          <pre class="raw-json-pre mono" id="new-token-value" style="max-height: 90px; color: var(--gold);"></pre>
+          <p style="font-size: 0.82rem; color: var(--tx2); margin-top: 0.55rem;">
+            Store this token securely. Only its SHA-256 hash is persisted in SQLite; it cannot be displayed again.
+          </p>
+        </div>
+
+        <!-- Section 1: API Tokens -->
+        <div class="card" style="margin-bottom: 1.25rem;">
+          <div class="card-header">
+            <div class="card-title">🔐 Scoped API Tokens (<span class="mono">/api/v1/*</span>)</div>
+            <span class="badge badge-muted" id="env-bootstrap-badge" style="display: none;">● ENV KEY ACTIVE</span>
+          </div>
+
+          <form id="create-token-form" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.85rem; align-items: end; margin-bottom: 1.2rem; padding-bottom: 1.1rem; border-bottom: var(--bw) solid var(--bd);">
+            <div class="form-group">
+              <label for="tok-name">Token Label</label>
+              <input type="text" id="tok-name" class="form-control" placeholder="e.g. n8n SOAR, Wazuh Alert Enricher" required />
+            </div>
+            <div class="form-group">
+              <label for="tok-expiry">Expires In (Days, Optional)</label>
+              <input type="number" id="tok-expiry" class="form-control mono" min="1" max="3650" placeholder="Never" />
+            </div>
+            <div class="form-group">
+              <label>Scopes</label>
+              <div class="options-group" style="gap: 0.75rem;">
+                <label><input type="checkbox" class="tok-scope" value="investigate" checked /> investigate</label>
+                <label><input type="checkbox" class="tok-scope" value="read" checked /> read</label>
+                <label><input type="checkbox" class="tok-scope" value="webhook" checked /> webhook</label>
+              </div>
+            </div>
+            <div>
+              <button type="submit" class="btn btn-primary" style="width: 100%;">+ Generate API Token</button>
+            </div>
+          </form>
+
+          <div style="overflow-x: auto;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Prefix</th>
+                  <th>Scopes</th>
+                  <th>Status</th>
+                  <th>Requests</th>
+                  <th>Last Used</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="tokens-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Section 2: Outbound Webhooks -->
+        <div class="card card-accent-purple" style="margin-bottom: 1.25rem;">
+          <div class="card-header">
+            <div class="card-title">📤 Outbound Webhook Destinations</div>
+          </div>
+          <p style="font-size: 0.84rem; color: var(--tx2); margin-bottom: 0.9rem;">
+            Automatically push signed JSON enrichment reports (<code>X-OSINT-Signature: sha256=...</code>) when investigations complete or exceed a minimum risk score.
+          </p>
+
+          <form id="create-webhook-form" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.85rem; align-items: end; margin-bottom: 1.2rem; padding-bottom: 1.1rem; border-bottom: var(--bw) solid var(--bd);">
+            <div class="form-group">
+              <label for="wh-name">Webhook Name</label>
+              <input type="text" id="wh-name" class="form-control" placeholder="e.g. SIEM High-Risk Feed" required />
+            </div>
+            <div class="form-group">
+              <label for="wh-url">Target URL</label>
+              <input type="url" id="wh-url" class="form-control mono" placeholder="https://n8n.local/webhook/osint" required />
+            </div>
+            <div class="form-group">
+              <label for="wh-secret">HMAC Signing Secret (Optional)</label>
+              <input type="password" id="wh-secret" class="form-control mono" placeholder="Optional shared secret" autocomplete="off" />
+            </div>
+            <div class="form-group">
+              <label for="wh-min-risk">Min Risk Score (0–100)</label>
+              <input type="number" id="wh-min-risk" class="form-control mono" min="0" max="100" value="0" />
+            </div>
+            <div>
+              <button type="submit" class="btn btn-primary" style="width: 100%;">+ Add Webhook</button>
+            </div>
+          </form>
+
+          <div style="overflow-x: auto;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>URL</th>
+                  <th>Min Risk</th>
+                  <th>Status</th>
+                  <th>Last Delivery</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="webhooks-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Section 3: Ready-to-Use REST API & Inbound Webhook Examples -->
+        <div class="card card-accent-blue">
+          <div class="card-header">
+            <div class="card-title">📡 Quick Integration Snippets (REST API &amp; Inbound Webhook)</div>
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1rem;">
+            <div>
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.45rem;">
+                <strong style="font-size: 0.86rem;">1. Synchronous REST Enrichment</strong>
+                <button type="button" class="btn btn-sm" data-copy-snippet="snippet-rest">📋 Copy</button>
+              </div>
+              <pre class="raw-json-pre mono" id="snippet-rest"></pre>
+            </div>
+            <div>
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.45rem;">
+                <strong style="font-size: 0.86rem;">2. Inbound Webhook (Auto-Extracts IOCs)</strong>
+                <button type="button" class="btn btn-sm" data-copy-snippet="snippet-webhook">📋 Copy</button>
+              </div>
+              <pre class="raw-json-pre mono" id="snippet-webhook"></pre>
+            </div>
+            <div>
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.45rem;">
+                <strong style="font-size: 0.86rem;">3. Async Callback Webhook (202 Accepted)</strong>
+                <button type="button" class="btn btn-sm" data-copy-snippet="snippet-async">📋 Copy</button>
+              </div>
+              <pre class="raw-json-pre mono" id="snippet-async"></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================ -->
+      <!-- VIEW 5: SYSTEM & PODMAN HEALTH                                   -->
+      <!-- ================================================================ -->
+      <section class="view-panel" id="view-health">
+        <div class="view-header-bar">
+          <h2>🩺 Podman Container &amp; Service Health</h2>
+          <button type="button" class="btn btn-sm" id="btn-refresh-health">↻ Refresh Telemetry</button>
+        </div>
+        <div class="integrations-grid" id="health-cards-grid"></div>
+      </section>
+    </main>
+
+    <!-- Mandatory Right-Side Collapsible Navigation Sidebar (.nav-right) -->
+    <aside class="nav-right" id="nav-right" aria-label="Main navigation">
+      <div class="nav-heading">Navigation</div>
+
+      <div class="sidebar-status-box">
+        <span id="sidebar-engine-status" class="mono">● OK · Engine</span>
+        <span class="mono" id="sidebar-providers-count" style="color: var(--em-b);">—</span>
+      </div>
+
+      <details class="nav-group" open>
+        <summary>Operations</summary>
+        <ul class="nav-list">
+          <li>
+            <button type="button" class="sidebar-link active" data-view="investigate">
+              <span class="link-left">🔍 Investigate &amp; Chain</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="sidebar-link" data-view="history">
+              <span class="link-left">🗂️ History</span>
+              <span class="badge badge-muted" id="nav-history-count">0</span>
+            </button>
+          </li>
+        </ul>
+      </details>
+
+      <details class="nav-group" open>
+        <summary>Configuration</summary>
+        <ul class="nav-list">
+          <li>
+            <button type="button" class="sidebar-link" data-view="integrations">
+              <span class="link-left">🧩 3rd-Party &amp; Providers</span>
+              <span class="badge badge-clean" id="nav-3p-count">0 API</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="sidebar-link" data-view="api">
+              <span class="link-left">🔑 API Tokens &amp; Webhooks</span>
+              <span class="badge badge-purple" id="nav-tokens-count">0</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="sidebar-link" data-view="settings">
+              <span class="link-left">⛓️ Chain &amp; Cache Rules</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="sidebar-link" data-view="health">
+              <span class="link-left">🩺 System &amp; Containers</span>
+            </button>
+          </li>
+        </ul>
+      </details>
+    </aside>
+  </div>
+
+  <!-- Mandatory Footer: Copyright · Apache-2.0 · Adjacent GitHub Link -->
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-legal">
+        <span>© 2026 Joerg 'PD8JO' Stephan · Apache-2.0 ·</span>
+        <a class="gh-link" href="https://github.com/johestephan/OSINT-commander" target="_blank" rel="noopener noreferrer">
+          ↗ GitHub
+        </a>
+      </div>
+      <div class="mono" style="font-size: 0.78rem;">OSINT Commander · Podman Sovereign Stack</div>
+    </div>
+  </footer>
+
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

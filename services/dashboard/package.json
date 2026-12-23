@@ -1,0 +1,14 @@
+{
+  "name": "osint-commander-dashboard",
+  "version": "1.0.0",
+  "description": "OSINT Commander Web Cockpit & Realtime Pipeline Gateway",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.1",
+    "redis": "^4.7.0",
+    "socket.io": "^4.8.1"
+  }
+}

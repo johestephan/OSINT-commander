@@ -1,0 +1,12 @@
+FROM docker.io/library/node:22-bookworm-slim
+
+WORKDIR /app
+
+COPY services/dashboard/package.json /app/package.json
+RUN npm install --omit=dev --no-audit --no-fund
+
+COPY services/dashboard/src /app/src
+
+EXPOSE 3000
+
+CMD ["node", "src/server.js"]

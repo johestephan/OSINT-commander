@@ -1,0 +1,318 @@
+{
+  "version": "1.0.0",
+  "platform": "OSINT Commander",
+  "description": "Modular sovereign OSINT tools and 3rd-party threat intelligence enrichment providers.",
+  "providers": [
+    {
+      "id": "whois_rdap",
+      "name": "RDAP & WHOIS Registry",
+      "category": "sovereign",
+      "icon": "📜",
+      "badge": "Keyless Core",
+      "requires_api_key": false,
+      "default_enabled": true,
+      "default_mode": "auto",
+      "supported_types": ["ip", "domain"],
+      "chains_to": ["email"],
+      "description": "Queries global RDAP registries with native WHOIS CLI fallback to extract network CIDR, registrant org, registrar, domain age, and abuse contacts.",
+      "config_fields": []
+    },
+    {
+      "id": "dns_recon",
+      "name": "DNS & Email Auth Recon",
+      "category": "sovereign",
+      "icon": "🌐",
+      "badge": "Keyless Core",
+      "requires_api_key": false,
+      "default_enabled": true,
+      "default_mode": "auto",
+      "supported_types": ["ip", "domain"],
+      "chains_to": ["ip", "domain"],
+      "description": "Performs reverse PTR lookups on IPs and forward A, AAAA, MX, NS, TXT, CAA, SPF, and DMARC enumeration on domains to uncover linked infrastructure.",
+      "config_fields": []
+    },
+    {
+      "id": "asn_geo",
+      "name": "BGP ASN & GeoIP Intel",
+      "category": "sovereign",
+      "icon": "🗺️",
+      "badge": "Keyless Core",
+      "requires_api_key": false,
+      "default_enabled": true,
+      "default_mode": "auto",
+      "supported_types": ["ip"],
+      "chains_to": [],
+      "description": "Resolves BGP prefix and ASN via Team Cymru DNS combined with geolocation, ISP, and hosting/proxy classification.",
+      "config_fields": []
+    },
+    {
+      "id": "dnsbl_tor",
+      "name": "DNSBL & Tor Exit Radar",
+      "category": "sovereign",
+      "icon": "🛡️",
+      "badge": "Keyless Core",
+      "requires_api_key": false,
+      "default_enabled": true,
+      "default_mode": "auto",
+      "supported_types": ["ip"],
+      "chains_to": [],
+      "description": "Checks IP addresses against SpamCop, Spamhaus ZEN, Barracuda Central DNSBLs, and live Tor exit node lists.",
+      "config_fields": [
+        {
+          "name": "spamhaus_dqs_key",
+          "label": "Spamhaus DQS Key (Optional)",
+          "type": "password",
+          "required": false,
+          "placeholder": "Optional high-volume DQS key"
+        }
+      ]
+    },
+    {
+      "id": "shodan_internetdb",
+      "name": "Shodan InternetDB",
+      "category": "sovereign",
+      "icon": "🔭",
+      "badge": "Keyless Passive",
+      "requires_api_key": false,
+      "default_enabled": true,
+      "default_mode": "auto",
+      "supported_types": ["ip"],
+      "chains_to": ["domain"],
+      "description": "Passive lookup via Shodan's free InternetDB API for open ports, CPEs, hostnames, tags, and known CVEs without sending packets to the target.",
+      "config_fields": []
+    },
+    {
+      "id": "web_tls",
+      "name": "TLS Certificate & HTTP Inspector",
+      "category": "sovereign",
+      "icon": "🔐",
+      "badge": "Active Probe",
+      "requires_api_key": false,
+      "default_enabled": true,
+      "default_mode": "auto",
+      "supported_types": ["ip", "domain", "url"],
+      "chains_to": ["domain"],
+      "description": "Inspects X.509 TLS certificates (CN, SANs, issuer, expiry) and HTTP response/security headers with built-in SSRF protection against private networks.",
+      "config_fields": []
+    },
+    {
+      "id": "crtsh_ct",
+      "name": "Certificate Transparency (crt.sh)",
+      "category": "sovereign",
+      "icon": "📑",
+      "badge": "Keyless Passive",
+      "requires_api_key": false,
+      "default_enabled": true,
+      "default_mode": "auto",
+      "supported_types": ["domain"],
+      "chains_to": [],
+      "description": "Discovers historical certificates and passive subdomains from public Certificate Transparency logs via crt.sh.",
+      "config_fields": []
+    },
+    {
+      "id": "abusech",
+      "name": "Abuse.ch URLhaus & MalwareBazaar",
+      "category": "sovereign",
+      "icon": "☣️",
+      "badge": "Keyless CTI",
+      "requires_api_key": false,
+      "default_enabled": true,
+      "default_mode": "auto",
+      "supported_types": ["ip", "domain", "url", "hash"],
+      "chains_to": [],
+      "description": "Queries Abuse.ch community threat databases for malware distribution hosts, malicious URLs, and known malware file hashes.",
+      "config_fields": [
+        {
+          "name": "auth_key",
+          "label": "Abuse.ch Auth-Key (Optional)",
+          "type": "password",
+          "required": false,
+          "placeholder": "Optional free Abuse.ch Auth-Key"
+        }
+      ]
+    },
+    {
+      "id": "email_intel",
+      "name": "Email Syntax & Provider Intel",
+      "category": "sovereign",
+      "icon": "✉️",
+      "badge": "Keyless Core",
+      "requires_api_key": false,
+      "default_enabled": true,
+      "default_mode": "auto",
+      "supported_types": ["email"],
+      "chains_to": ["domain"],
+      "description": "Analyzes email structure, role-account patterns, disposable provider lists, and chains automatically into domain DNS, MX, SPF/DMARC, and WHOIS.",
+      "config_fields": []
+    },
+    {
+      "id": "virustotal",
+      "name": "VirusTotal Multi-Engine Intel",
+      "category": "third_party",
+      "icon": "🦠",
+      "badge": "API v3",
+      "requires_api_key": true,
+      "default_enabled": false,
+      "default_mode": "auto",
+      "supported_types": ["ip", "domain", "url", "hash"],
+      "chains_to": [],
+      "docs_url": "https://www.virustotal.com/gui/my-apikey",
+      "description": "Cross-references IPs, domains, URLs, and file hashes against 70+ security vendors, community reputation scores, and passive metadata via VirusTotal API v3.",
+      "config_fields": [
+        {
+          "name": "api_key",
+          "label": "VirusTotal API v3 Key",
+          "type": "password",
+          "required": true,
+          "placeholder": "Enter your 64-char VirusTotal API key"
+        }
+      ]
+    },
+    {
+      "id": "abuseipdb",
+      "name": "AbuseIPDB Reputation",
+      "category": "third_party",
+      "icon": "🔎",
+      "badge": "API v2",
+      "requires_api_key": true,
+      "default_enabled": false,
+      "default_mode": "auto",
+      "supported_types": ["ip"],
+      "chains_to": ["domain"],
+      "docs_url": "https://www.abuseipdb.com/account/api",
+      "description": "Crowd-sourced IP abuse confidence scoring, total reports, distinct reporters, ISP usage classification, and Tor detection via AbuseIPDB v2.",
+      "config_fields": [
+        {
+          "name": "api_key",
+          "label": "AbuseIPDB API Key",
+          "type": "password",
+          "required": true,
+          "placeholder": "Enter your AbuseIPDB API v2 key"
+        },
+        {
+          "name": "max_age_days",
+          "label": "Report Lookback Window (Days)",
+          "type": "number",
+          "required": false,
+          "default": 90,
+          "placeholder": "90"
+        }
+      ]
+    },
+    {
+      "id": "shodan_api",
+      "name": "Shodan Full Host Intel",
+      "category": "third_party",
+      "icon": "🛰️",
+      "badge": "REST API",
+      "requires_api_key": true,
+      "default_enabled": false,
+      "default_mode": "on_demand",
+      "supported_types": ["ip"],
+      "chains_to": ["domain"],
+      "docs_url": "https://account.shodan.io/",
+      "description": "Full Shodan host profile with service banners, OS fingerprints, SSL metadata, ASN, organization, and vulnerability CVE listings.",
+      "config_fields": [
+        {
+          "name": "api_key",
+          "label": "Shodan API Key",
+          "type": "password",
+          "required": true,
+          "placeholder": "Enter your Shodan API key"
+        }
+      ]
+    },
+    {
+      "id": "otx",
+      "name": "AlienVault OTX",
+      "category": "third_party",
+      "icon": "👽",
+      "badge": "Threat Exchange",
+      "requires_api_key": true,
+      "default_enabled": false,
+      "default_mode": "auto",
+      "supported_types": ["ip", "domain", "hash"],
+      "chains_to": [],
+      "docs_url": "https://otx.alienvault.com/api",
+      "description": "Open Threat Exchange pulse matching, adversary tags, malware families, and passive DNS context for IPs, domains, and file hashes.",
+      "config_fields": [
+        {
+          "name": "api_key",
+          "label": "AlienVault OTX API Key",
+          "type": "password",
+          "required": true,
+          "placeholder": "Enter your OTX API key"
+        }
+      ]
+    },
+    {
+      "id": "greynoise",
+      "name": "GreyNoise Context",
+      "category": "third_party",
+      "icon": "📡",
+      "badge": "Noise / RIOT",
+      "requires_api_key": true,
+      "default_enabled": false,
+      "default_mode": "auto",
+      "supported_types": ["ip"],
+      "chains_to": [],
+      "docs_url": "https://viz.greynoise.io/account/api-key",
+      "description": "Distinguishes mass internet scanners (noise) and known benign enterprise services (RIOT) from targeted attacker IPs.",
+      "config_fields": [
+        {
+          "name": "api_key",
+          "label": "GreyNoise Community API Key",
+          "type": "password",
+          "required": true,
+          "placeholder": "Enter your GreyNoise API key"
+        }
+      ]
+    },
+    {
+      "id": "ipinfo",
+      "name": "IPinfo.io Enrichment",
+      "category": "third_party",
+      "icon": "📍",
+      "badge": "Geo + Privacy",
+      "requires_api_key": true,
+      "default_enabled": false,
+      "default_mode": "auto",
+      "supported_types": ["ip"],
+      "chains_to": ["domain"],
+      "docs_url": "https://ipinfo.io/account/token",
+      "description": "High-accuracy IP geolocation, company/ASN ownership, hostname, and VPN/Proxy/Tor/Hosting privacy flags.",
+      "config_fields": [
+        {
+          "name": "api_key",
+          "label": "IPinfo Access Token",
+          "type": "password",
+          "required": true,
+          "placeholder": "Enter your IPinfo API token"
+        }
+      ]
+    },
+    {
+      "id": "urlscan",
+      "name": "URLScan.io Passive Search",
+      "category": "third_party",
+      "icon": "🕸️",
+      "badge": "Web Intel",
+      "requires_api_key": true,
+      "default_enabled": false,
+      "default_mode": "on_demand",
+      "supported_types": ["ip", "domain", "url"],
+      "chains_to": [],
+      "docs_url": "https://urlscan.io/user/profile/",
+      "description": "Searches historical URLScan.io web captures, screenshots, verdicts, and page infrastructure links for domains, IPs, and URLs.",
+      "config_fields": [
+        {
+          "name": "api_key",
+          "label": "URLScan.io API Key",
+          "type": "password",
+          "required": true,
+          "placeholder": "Enter your URLScan.io API key"
+        }
+      ]
+    }
+  ]
+}

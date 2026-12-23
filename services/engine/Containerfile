@@ -1,0 +1,26 @@
+FROM docker.io/library/python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+# Install native OSINT CLI utilities (whois, dig/host, ca-certificates)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    whois \
+    dnsutils \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY services/engine/requirements.txt /app/requirements.txt
+RUN pip install --no-cache-dir -r /app/requirements.txt
+
+COPY config/providers_catalog.json /app/config/providers_catalog.json
+COPY services/engine/src /app/src
+
+RUN mkdir -p /data
+
+EXPOSE 8000
+
+CMD ["uvicorn", "main:app", "--app-dir", "/app/src", "--host", "0.0.0.0", "--port", "8000"]

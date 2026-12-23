@@ -1,0 +1,73 @@
+# OSINT Commander — Podman Compose Stack
+# Run with: podman-compose up -d --build
+#       or: podman compose up -d --build
+
+services:
+  osint-redis:
+    image: docker.io/library/redis:7-alpine
+    container_name: osint-commander-redis
+    command: ["redis-server", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    restart: unless-stopped
+    networks:
+      - osint-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  osint-engine:
+    build:
+      context: .
+      dockerfile: services/engine/Containerfile
+    image: localhost/osint-commander-engine:latest
+    container_name: osint-commander-engine
+    restart: unless-stopped
+    environment:
+      - ENGINE_HOST=0.0.0.0
+      - ENGINE_PORT=8000
+      - REDIS_URL=redis://osint-redis:6379/0
+      - SQLITE_PATH=/data/osint_commander.db
+      - CATALOG_PATH=/app/config/providers_catalog.json
+      - DEFAULT_CACHE_TTL=${DEFAULT_CACHE_TTL:-1800}
+      - REQUEST_TIMEOUT=${REQUEST_TIMEOUT:-8}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+      - OSINT_API_KEY=${OSINT_API_KEY:-}
+    volumes:
+      - osint-data:/data:Z
+    depends_on:
+      - osint-redis
+    networks:
+      - osint-net
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c 'import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:8000/api/health\", timeout=3)'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  osint-dashboard:
+    build:
+      context: .
+      dockerfile: services/dashboard/Containerfile
+    image: localhost/osint-commander-dashboard:latest
+    container_name: osint-commander-dashboard
+    restart: unless-stopped
+    ports:
+      - "${DASHBOARD_PORT:-8080}:3000"
+    environment:
+      - PORT=3000
+      - ENGINE_URL=http://osint-engine:8000
+      - REDIS_URL=redis://osint-redis:6379/0
+      - ORG_NAME=${ORG_NAME:-OSINT Commander}
+    depends_on:
+      - osint-engine
+      - osint-redis
+    networks:
+      - osint-net
+
+networks:
+  osint-net:
+    driver: bridge
+
+volumes:
+  osint-data:
