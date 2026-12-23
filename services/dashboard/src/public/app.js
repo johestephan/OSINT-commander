@@ -657,10 +657,11 @@
       const mxList = (data.mx || []).map((m) => `${m.priority} ${m.host}`);
       return `
         <div style="display:flex; gap:0.45rem; flex-wrap:wrap;">
-          <span class="badge ${ea.has_spf ? 'badge-clean' : 'badge-medium'}">SPF: ${ea.has_spf ? 'Present' : 'Missing'}</span>
-          <span class="badge ${ea.has_dmarc ? 'badge-clean' : 'badge-medium'}">DMARC: ${esc(ea.dmarc_policy)}</span>
+          <span class="badge ${ea.has_spf ? 'badge-clean' : 'badge-medium'}">${ea.has_spf ? '✓' : '▲'} SPF: ${ea.has_spf ? 'Present' : 'Missing'}</span>
+          <span class="badge ${ea.has_dmarc ? 'badge-clean' : 'badge-medium'}">${ea.has_dmarc ? '✓' : '▲'} DMARC: ${esc(ea.dmarc_policy)}</span>
+          ${data.sinkholed_by_dns ? '<span class="badge badge-critical">✕ SINKHOLED BY DNS</span>' : ''}
         </div>
-        ${renderKvTable({ a: data.a, aaaa: data.aaaa, mx: mxList, ns: data.ns, spf: ea.spf, dmarc: ea.dmarc }, ['a', 'aaaa', 'mx', 'ns', 'spf', 'dmarc'])}
+        ${renderKvTable({ a: data.a, aaaa: data.aaaa, mx: mxList, ns: data.ns, spf: ea.spf, dmarc: ea.dmarc, dns_servers_used: data.dns_servers_used }, ['a', 'aaaa', 'mx', 'ns', 'spf', 'dmarc', 'dns_servers_used'])}
       `;
     }
 
@@ -934,23 +935,54 @@
     });
   }
 
-  // --- View 4: Chain & Cache Settings ---
+  // --- View 4: Resolvers (DNS/Pi-hole/WHOIS/RDAP/DNSBL/Proxy), Chain & Cache ---
+  function parseLines(raw) {
+    return String(raw || '')
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter((s) => s && !s.startsWith('#'));
+  }
+
+  function parseTldMap(raw) {
+    const out = {};
+    for (const line of parseLines(raw)) {
+      const idx = line.indexOf('=');
+      if (idx > 0) {
+        const k = line.slice(0, idx).trim().toLowerCase().replace(/^\./, '');
+        const v = line.slice(idx + 1).trim();
+        if (k && v) out[k] = v;
+      }
+    }
+    return out;
+  }
+
   function initSettings() {
     document.getElementById('settings-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       try {
+        const payload = {
+          default_max_depth: parseInt(document.getElementById('set-max-depth').value, 10),
+          max_chain_nodes: parseInt(document.getElementById('set-max-nodes').value, 10),
+          cache_ttl_seconds: parseInt(document.getElementById('set-cache-ttl').value, 10),
+          active_probing_enabled: document.getElementById('set-active-probing').checked,
+          custom_dns_servers: parseLines(document.getElementById('set-dns-servers').value),
+          dns_timeout_seconds: parseFloat(document.getElementById('set-dns-timeout').value) || 3.5,
+          dns_fallback_enabled: document.getElementById('set-dns-fallback').checked,
+          allow_private_dns_ptr: document.getElementById('set-allow-private-ptr').checked,
+          custom_whois_server: document.getElementById('set-whois-server').value.trim(),
+          custom_rdap_url: document.getElementById('set-rdap-url').value.trim() || 'https://rdap.org',
+          whois_tld_overrides: parseTldMap(document.getElementById('set-whois-tlds').value),
+          prefer_cli_whois: document.getElementById('set-prefer-whois').checked,
+          custom_dnsbl_zones: parseLines(document.getElementById('set-dnsbl-zones').value),
+          http_proxy: document.getElementById('set-http-proxy').value.trim(),
+        };
         const updated = await apiFetch('/api/settings', {
           method: 'PUT',
-          body: JSON.stringify({
-            default_max_depth: parseInt(document.getElementById('set-max-depth').value, 10),
-            max_chain_nodes: parseInt(document.getElementById('set-max-nodes').value, 10),
-            cache_ttl_seconds: parseInt(document.getElementById('set-cache-ttl').value, 10),
-            active_probing_enabled: document.getElementById('set-active-probing').checked,
-          }),
+          body: JSON.stringify(payload),
         });
         document.getElementById('opt-chain-depth').value = String(updated.default_max_depth);
         document.getElementById('opt-active-probing').checked = !!updated.active_probing_enabled;
-        toast('Chaining & cache policy saved', 'success');
+        toast('Network resolvers & chain policy saved (tip: flush cache if changing DNS)', 'success');
       } catch (err) {
         toast(err.message, 'error');
       }
@@ -964,6 +996,69 @@
         toast(err.message, 'error');
       }
     });
+
+    // Live DNS / Pi-hole Tester
+    document.getElementById('btn-test-dns').addEventListener('click', async () => {
+      const btn = document.getElementById('btn-test-dns');
+      const banner = document.getElementById('dns-test-banner');
+      const firstConfigured = parseLines(document.getElementById('set-dns-servers').value)[0] || '';
+      const server = document.getElementById('test-dns-server').value.trim() || firstConfigured;
+      const query = document.getElementById('test-dns-query').value.trim() || 'github.com';
+      const rdtype = document.getElementById('test-dns-type').value || 'A';
+
+      if (!server) {
+        toast('Enter a DNS server IP (e.g. your Pi-hole IP) to test', 'error');
+        return;
+      }
+      document.getElementById('test-dns-server').value = server;
+      btn.disabled = true;
+      btn.textContent = '⏳ Testing...';
+      try {
+        const res = await apiFetch('/api/settings/test-dns', {
+          method: 'POST',
+          body: JSON.stringify({ server, query, rdtype }),
+        });
+        banner.className = `test-result-banner show ${res.ok ? 'ok' : 'fail'}`;
+        banner.textContent = (res.ok ? '✓ ' : '✕ ') + (res.message || '');
+      } catch (err) {
+        banner.className = 'test-result-banner show fail';
+        banner.textContent = `✕ ${err.message}`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '🧪 Test DNS';
+      }
+    });
+
+    // Live WHOIS Server Tester
+    document.getElementById('btn-test-whois').addEventListener('click', async () => {
+      const btn = document.getElementById('btn-test-whois');
+      const banner = document.getElementById('whois-test-banner');
+      const server = document.getElementById('test-whois-server').value.trim()
+        || document.getElementById('set-whois-server').value.trim();
+      const query = document.getElementById('test-whois-query').value.trim() || '1.1.1.1';
+
+      if (!server) {
+        toast('Enter a WHOIS server hostname (e.g. whois.ripe.net) to test', 'error');
+        return;
+      }
+      document.getElementById('test-whois-server').value = server;
+      btn.disabled = true;
+      btn.textContent = '⏳ Testing...';
+      try {
+        const res = await apiFetch('/api/settings/test-whois', {
+          method: 'POST',
+          body: JSON.stringify({ server, query }),
+        });
+        banner.className = `test-result-banner show ${res.ok ? 'ok' : 'fail'}`;
+        banner.textContent = (res.ok ? '✓ ' : '✕ ') + (res.message || '');
+      } catch (err) {
+        banner.className = 'test-result-banner show fail';
+        banner.textContent = `✕ ${err.message}`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '🧪 Test WHOIS';
+      }
+    });
   }
 
   async function loadSettings() {
@@ -975,6 +1070,28 @@
       document.getElementById('set-active-probing').checked = s.active_probing_enabled !== false;
       document.getElementById('opt-chain-depth').value = String(s.default_max_depth ?? 2);
       document.getElementById('opt-active-probing').checked = s.active_probing_enabled !== false;
+
+      const dnsList = s.custom_dns_servers || [];
+      document.getElementById('set-dns-servers').value = dnsList.join('\n');
+      document.getElementById('set-dns-timeout').value = s.dns_timeout_seconds ?? 3.5;
+      document.getElementById('set-dns-fallback').checked = s.dns_fallback_enabled !== false;
+      document.getElementById('set-allow-private-ptr').checked = !!s.allow_private_dns_ptr;
+
+      document.getElementById('set-whois-server').value = s.custom_whois_server || '';
+      document.getElementById('set-rdap-url').value = s.custom_rdap_url || 'https://rdap.org';
+      const tldMap = s.whois_tld_overrides || {};
+      document.getElementById('set-whois-tlds').value = Object.entries(tldMap).map(([k, v]) => `${k}=${v}`).join('\n');
+      document.getElementById('set-prefer-whois').checked = !!s.prefer_cli_whois;
+
+      document.getElementById('set-dnsbl-zones').value = (s.custom_dnsbl_zones || []).join('\n');
+      document.getElementById('set-http-proxy').value = s.http_proxy || '';
+
+      if (dnsList.length && !document.getElementById('test-dns-server').value) {
+        document.getElementById('test-dns-server').value = dnsList[0];
+      }
+      if (s.custom_whois_server && !document.getElementById('test-whois-server').value) {
+        document.getElementById('test-whois-server').value = s.custom_whois_server;
+      }
     } catch (_) {}
   }
 

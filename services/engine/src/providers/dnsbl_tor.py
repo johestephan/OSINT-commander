@@ -10,23 +10,14 @@ SPDX-License-Identifier: Apache-2.0
 import asyncio
 import ipaddress
 from typing import Any, Dict, List, Optional
-import dns.resolver
-
 from base_provider import BaseEnrichmentProvider
 from models import is_public_ip
+from net_config import resolve_records_sync
 
 
-def _query_a_sync(host: str, timeout: float = 2.5) -> Optional[str]:
-    resolver = dns.resolver.Resolver()
-    resolver.timeout = timeout
-    resolver.lifetime = timeout
-    try:
-        ans = resolver.resolve(host, "A")
-        for r in ans:
-            return str(r)
-    except Exception:
-        return None
-    return None
+def _query_a_sync(host: str, net_cfg: Dict[str, Any]) -> Optional[str]:
+    res = resolve_records_sync(host, "A", net_cfg)
+    return res["records"][0] if res["records"] else None
 
 
 def _reverse_ipv4(ip_str: str) -> Optional[str]:
@@ -57,6 +48,7 @@ class DnsblTorProvider(BaseEnrichmentProvider):
         if not rev:
             return self.skipped("DNSBL checks currently apply to public IPv4 addresses")
 
+        net_cfg = ctx.get("network") or {}
         dqs_key = str((config or {}).get("spamhaus_dqs_key", "")).strip()
         spamhaus_zone = f"{rev}.{dqs_key}.zen.dq.spamhaus.net" if dqs_key else f"{rev}.zen.spamhaus.org"
 
@@ -67,8 +59,14 @@ class DnsblTorProvider(BaseEnrichmentProvider):
             "tor_exit": f"{rev}.dnsel.torproject.org",
         }
 
+        # Include any user-configured custom DNSBL zones
+        for zone in (net_cfg.get("custom_dnsbl_zones") or []):
+            clean_zone = str(zone).strip().lower().strip(".")
+            if clean_zone and clean_zone not in ("bl.spamcop.net", "zen.spamhaus.org", "b.barracudacentral.org"):
+                checks[clean_zone] = f"{rev}.{clean_zone}"
+
         responses = await asyncio.gather(
-            *[asyncio.to_thread(_query_a_sync, host) for host in checks.values()]
+            *[asyncio.to_thread(_query_a_sync, host, net_cfg) for host in checks.values()]
         )
 
         results: Dict[str, Any] = {}

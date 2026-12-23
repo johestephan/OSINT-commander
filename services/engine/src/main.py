@@ -26,6 +26,7 @@ from auth_webhooks import (
 )
 from cache import bus
 from models import (
+    DnsTestRequest,
     ExternalBatchEnrichRequest,
     ExternalEnrichRequest,
     InvestigateRequest,
@@ -37,8 +38,10 @@ from models import (
     TokenToggleRequest,
     WebhookCreateRequest,
     WebhookUpdateRequest,
+    WhoisTestRequest,
     detect_observable,
 )
+from net_config import test_dns_server, test_whois_server
 from orchestrator import (
     get_effective_provider_configs,
     run_investigation,
@@ -275,7 +278,30 @@ async def get_settings() -> Dict[str, Any]:
 
 @app.put("/api/settings")
 async def put_settings(req: SystemSettingsUpdate) -> Dict[str, Any]:
-    return await db.update_system_settings(req.model_dump())
+    data = req.model_dump()
+    data["custom_dns_servers"] = [s.strip() for s in data.get("custom_dns_servers", []) if s.strip()]
+    data["custom_dnsbl_zones"] = [z.strip().lower().strip(".") for z in data.get("custom_dnsbl_zones", []) if z.strip()]
+    data["custom_whois_server"] = (data.get("custom_whois_server") or "").strip()
+    data["custom_rdap_url"] = (data.get("custom_rdap_url") or "https://rdap.org").strip().rstrip("/") or "https://rdap.org"
+    data["http_proxy"] = (data.get("http_proxy") or "").strip()
+    clean_tlds: Dict[str, str] = {}
+    for k, v in (data.get("whois_tld_overrides") or {}).items():
+        ck = str(k).strip().lower().lstrip(".")
+        cv = str(v).strip()
+        if ck and cv:
+            clean_tlds[ck] = cv
+    data["whois_tld_overrides"] = clean_tlds
+    return await db.update_system_settings(data)
+
+
+@app.post("/api/settings/test-dns")
+async def api_test_dns(req: DnsTestRequest) -> Dict[str, Any]:
+    return await test_dns_server(req.server, req.query, req.rdtype)
+
+
+@app.post("/api/settings/test-whois")
+async def api_test_whois(req: WhoisTestRequest) -> Dict[str, Any]:
+    return await test_whois_server(req.server, req.query)
 
 
 @app.post("/api/cache/flush")

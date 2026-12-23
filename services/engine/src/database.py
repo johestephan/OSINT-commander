@@ -20,6 +20,17 @@ DEFAULT_SYSTEM_SETTINGS = {
     "active_probing_enabled": True,
     "cache_ttl_seconds": int(os.getenv("DEFAULT_CACHE_TTL", "1800")),
     "max_chain_nodes": 10,
+    # Custom Resolvers & Network Overrides (Pi-hole, custom DNS/WHOIS/RDAP/DNSBL/Proxy)
+    "custom_dns_servers": [],
+    "dns_fallback_enabled": True,
+    "dns_timeout_seconds": 3.5,
+    "allow_private_dns_ptr": False,
+    "custom_whois_server": "",
+    "whois_tld_overrides": {},
+    "custom_rdap_url": "https://rdap.org",
+    "prefer_cli_whois": False,
+    "custom_dnsbl_zones": [],
+    "http_proxy": "",
 }
 
 

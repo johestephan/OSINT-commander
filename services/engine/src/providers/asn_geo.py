@@ -9,18 +9,15 @@ SPDX-License-Identifier: Apache-2.0
 import asyncio
 import ipaddress
 from typing import Any, Dict
-import dns.resolver
 import httpx
 
 from base_provider import BaseEnrichmentProvider
 from models import is_public_ip
+from net_config import get_httpx_kwargs, resolve_records_sync
 
 
-def _cymru_asn_sync(ip_str: str) -> Dict[str, Any]:
-    """Queries Team Cymru's free DNS-based IP-to-ASN mapping."""
-    resolver = dns.resolver.Resolver()
-    resolver.timeout = 3.0
-    resolver.lifetime = 3.0
+def _cymru_asn_sync(ip_str: str, net_cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """Queries Team Cymru's free DNS-based IP-to-ASN mapping using configured DNS."""
     out: Dict[str, Any] = {}
     try:
         ip_obj = ipaddress.ip_address(ip_str)
@@ -31,9 +28,10 @@ def _cymru_asn_sync(ip_str: str) -> Dict[str, Any]:
             nibbles = ".".join(reversed(ip_obj.exploded.replace(":", "")))
             q = f"{nibbles}.origin6.asn.cymru.com"
 
-        answers = resolver.resolve(q, "TXT")
-        txt = str(answers[0]).strip('"')
-        # Format: "15169 | 8.8.8.0/24 | US | arin | 2023-12-28"
+        qres = resolve_records_sync(q, "TXT", net_cfg)
+        if not qres["records"]:
+            return out
+        txt = qres["records"][0].strip('"')
         parts = [p.strip() for p in txt.split("|")]
         if len(parts) >= 4:
             asn_num = parts[0].split()[0]
@@ -44,15 +42,11 @@ def _cymru_asn_sync(ip_str: str) -> Dict[str, Any]:
             if len(parts) >= 5 and parts[4]:
                 out["allocated_date"] = parts[4]
 
-            # Look up AS description
-            try:
-                as_ans = resolver.resolve(f"AS{asn_num}.asn.cymru.com", "TXT")
-                as_txt = str(as_ans[0]).strip('"')
-                as_parts = [p.strip() for p in as_txt.split("|")]
+            as_res = resolve_records_sync(f"AS{asn_num}.asn.cymru.com", "TXT", net_cfg)
+            if as_res["records"]:
+                as_parts = [p.strip() for p in as_res["records"][0].strip('"').split("|")]
                 if len(as_parts) >= 5:
                     out["asn_org"] = as_parts[4]
-            except Exception:
-                pass
     except Exception:
         pass
     return out
@@ -72,8 +66,9 @@ class AsnGeoProvider(BaseEnrichmentProvider):
         if not is_public_ip(observable):
             return self.skipped(f"Non-public IP {observable} has no public BGP/GeoIP route")
 
-        cymru_task = asyncio.to_thread(_cymru_asn_sync, observable)
-        geo_task = self._fetch_geo(observable)
+        net_cfg = ctx.get("network") or {}
+        cymru_task = asyncio.to_thread(_cymru_asn_sync, observable, net_cfg)
+        geo_task = self._fetch_geo(observable, net_cfg)
         cymru, geo = await asyncio.gather(cymru_task, geo_task)
 
         merged: Dict[str, Any] = {}
@@ -93,9 +88,9 @@ class AsnGeoProvider(BaseEnrichmentProvider):
 
         return self.ok(summary=summary, data=merged)
 
-    async def _fetch_geo(self, ip: str) -> Dict[str, Any]:
+    async def _fetch_geo(self, ip: str, net_cfg: Dict[str, Any]) -> Dict[str, Any]:
         try:
-            async with httpx.AsyncClient(timeout=4.5) as client:
+            async with httpx.AsyncClient(**get_httpx_kwargs(net_cfg, timeout=4.5)) as client:
                 resp = await client.get(f"https://ipwho.is/{ip}")
                 if resp.status_code == 200:
                     j = resp.json()

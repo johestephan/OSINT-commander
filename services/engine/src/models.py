@@ -216,6 +216,27 @@ class SystemSettingsUpdate(BaseModel):
     active_probing_enabled: bool = Field(default=True)
     cache_ttl_seconds: int = Field(default=1800, ge=0, le=86400)
     max_chain_nodes: int = Field(default=10, ge=1, le=25)
+    custom_dns_servers: List[str] = Field(default_factory=list)
+    dns_fallback_enabled: bool = Field(default=True)
+    dns_timeout_seconds: float = Field(default=3.5, ge=0.5, le=15.0)
+    allow_private_dns_ptr: bool = Field(default=False)
+    custom_whois_server: str = Field(default="")
+    whois_tld_overrides: Dict[str, str] = Field(default_factory=dict)
+    custom_rdap_url: str = Field(default="https://rdap.org")
+    prefer_cli_whois: bool = Field(default=False)
+    custom_dnsbl_zones: List[str] = Field(default_factory=list)
+    http_proxy: str = Field(default="")
+
+
+class DnsTestRequest(BaseModel):
+    server: str = Field(..., min_length=1, max_length=256)
+    query: str = Field(default="github.com", min_length=1, max_length=256)
+    rdtype: str = Field(default="A", pattern="^(A|AAAA|PTR|TXT|MX|NS)$")
+
+
+class WhoisTestRequest(BaseModel):
+    server: str = Field(..., min_length=1, max_length=256)
+    query: str = Field(default="1.1.1.1", min_length=1, max_length=256)
 
 
 class TokenCreateRequest(BaseModel):

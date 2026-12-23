@@ -112,6 +112,15 @@ Configure external APIs directly in the Cockpit under **🧩 3rd-Party & Provide
 
 ---
 
+## 🧭 Custom Resolvers (Pi-hole, DNS, WHOIS, RDAP, DNSBL & Proxy)
+
+Under **🌐 Resolvers & Chain** in the right-side menu, you can customize all underlying lookup infrastructure without rebuilding containers:
+- **Custom DNS Servers**: Point lookups to a local **Pi-hole** (`192.168.1.2`), **Unbound** (`192.168.1.2:5335`), AdGuard Home, or Quad9 (`9.9.9.9`). Includes a **Strict Mode** toggle (disables public DNS fallback), **Allow Private LAN PTR** (query internal `192.168.x.x` reverse hostnames on your Pi-hole), automatic **DNS sinkhole detection** (`0.0.0.0` / `::`), and a live **🧪 Test DNS** diagnostic tool.
+- **Custom WHOIS Servers & RDAP**: Set a default WHOIS server (`whois -h`), per-TLD WHOIS server mappings (`de=whois.denic.de`, `nl=whois.sidn.nl`), a custom RDAP base URL, and test connectivity with **🧪 Test WHOIS**.
+- **Extra DNSBL Zones & Outbound Proxy**: Add custom RBL/DNSBL zones and an optional outbound HTTP/HTTPS proxy URL.
+
+---
+
 ## 📡 Token-Based External REST API & Webhooks (`/api/v1/*`)
 
 Manage scoped API tokens (`investigate`, `read`, `webhook`) and signed outbound webhooks under **🔑 API Tokens & Webhooks** in the Cockpit. See [docs/API.md](docs/API.md) for the complete reference.

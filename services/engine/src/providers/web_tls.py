@@ -21,6 +21,7 @@ from cryptography.hazmat.primitives import hashes
 
 from base_provider import BaseEnrichmentProvider
 from models import extract_registrable_domain, is_public_ip
+from net_config import get_httpx_kwargs
 
 _TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 
@@ -129,8 +130,9 @@ class WebTlsProvider(BaseEnrichmentProvider):
                 return self.skipped("URL host resolves to a non-public IP (SSRF guard)")
             target_url = observable
 
+        net_cfg = ctx.get("network") or {}
         tls_info = await asyncio.to_thread(_inspect_tls_sync, host, port if port == 443 else 443, obs_type == "ip")
-        http_info = await self._inspect_http(target_url, obs_type)
+        http_info = await self._inspect_http(target_url, obs_type, net_cfg)
 
         if not tls_info and not http_info:
             return self.not_found(f"No responsive HTTPS/HTTP service on {host}")
@@ -186,14 +188,17 @@ class WebTlsProvider(BaseEnrichmentProvider):
             risk_signals=risk_signals,
         )
 
-    async def _inspect_http(self, url: str, obs_type: str) -> Optional[Dict[str, Any]]:
+    async def _inspect_http(self, url: str, obs_type: str, net_cfg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         try:
             async with httpx.AsyncClient(
-                timeout=5.0,
-                follow_redirects=True,
-                max_redirects=4,
-                verify=False,
-                headers={"User-Agent": "OSINT-Commander/1.0 (+sovereign-enrichment)"},
+                **get_httpx_kwargs(
+                    net_cfg,
+                    timeout=5.0,
+                    follow_redirects=True,
+                    max_redirects=4,
+                    verify=False,
+                    headers={"User-Agent": "OSINT-Commander/1.0 (+sovereign-enrichment)"},
+                )
             ) as client:
                 resp = await client.get(url)
                 hdrs = {k.lower(): v for k, v in resp.headers.items()}

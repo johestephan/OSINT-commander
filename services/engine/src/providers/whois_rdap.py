@@ -15,6 +15,7 @@ import httpx
 
 from base_provider import BaseEnrichmentProvider
 from models import is_public_ip
+from net_config import get_httpx_kwargs
 
 _EMAIL_EXTRACT_RE = re.compile(r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}")
 
@@ -43,16 +44,28 @@ def _compute_age_days(iso_date: Optional[str]) -> Optional[int]:
         return None
 
 
-async def _run_cli_whois(target: str) -> str:
-    """Fallback to the container's native `whois` binary."""
+async def _run_cli_whois(target: str, server: str = "") -> str:
+    """Fallback or primary query via the container's native `whois` binary with optional -h server."""
+    cmd = ["whois"]
+    srv = (server or "").strip()
+    if srv:
+        if ":" in srv and srv.count(":") == 1:
+            host, port = srv.rsplit(":", 1)
+            if port.isdigit():
+                cmd.extend(["-h", host, "-p", port])
+            else:
+                cmd.extend(["-h", srv])
+        else:
+            cmd.extend(["-h", srv])
+    cmd.append(target)
+
     try:
         proc = await asyncio.create_subprocess_exec(
-            "whois",
-            target,
+            *cmd,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=6.0)
+        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=6.5)
         return stdout.decode("utf-8", errors="replace")
     except Exception:
         return ""
@@ -115,30 +128,62 @@ class WhoisRdapProvider(BaseEnrichmentProvider):
         discovered: List[Dict[str, Any]] = []
         risk_signals: List[Dict[str, Any]] = []
 
+        net_cfg = ctx.get("network") or {}
+        rdap_base = str(net_cfg.get("custom_rdap_url") or "https://rdap.org").strip().rstrip("/")
+        prefer_cli = bool(net_cfg.get("prefer_cli_whois", False))
+        custom_whois = str(net_cfg.get("custom_whois_server") or "").strip()
+        tld_overrides = net_cfg.get("whois_tld_overrides") or {}
+
+        # Select per-TLD WHOIS server override if applicable for domains
+        selected_whois_server = custom_whois
+        if obs_type == "domain" and "." in observable and isinstance(tld_overrides, dict):
+            tld = observable.rsplit(".", 1)[-1].lower().lstrip(".")
+            if tld in tld_overrides and str(tld_overrides[tld]).strip():
+                selected_whois_server = str(tld_overrides[tld]).strip()
+            elif f".{tld}" in tld_overrides and str(tld_overrides[f".{tld}"]).strip():
+                selected_whois_server = str(tld_overrides[f".{tld}"]).strip()
+
         url = (
-            f"https://rdap.org/ip/{observable}"
+            f"{rdap_base}/ip/{observable}"
             if obs_type == "ip"
-            else f"https://rdap.org/domain/{observable}"
+            else f"{rdap_base}/domain/{observable}"
         )
 
-        # 1. Try live RDAP first (structured JSON, follows RIR redirects)
-        try:
-            async with httpx.AsyncClient(timeout=6.0, follow_redirects=True) as client:
-                resp = await client.get(url, headers={"Accept": "application/rdap+json, application/json"})
-                if resp.status_code == 200:
-                    rdap = resp.json()
-                    data = self._parse_rdap(rdap, observable, obs_type)
-                    data["source"] = "rdap"
-        except Exception:
-            pass
+        # Option A: If user prefers custom WHOIS server first (or configured a TLD override)
+        if prefer_cli or (selected_whois_server and not prefer_cli and obs_type == "domain" and "." in observable and observable.rsplit(".", 1)[-1].lower() in tld_overrides):
+            raw_whois = await _run_cli_whois(observable, selected_whois_server)
+            cli_data = _parse_cli_whois(raw_whois, obs_type)
+            if cli_data:
+                data.update(cli_data)
+                if selected_whois_server:
+                    data["whois_server_used"] = selected_whois_server
+
+        # 1. Live RDAP query (fills primary or remaining structured fields)
+        if not data or (obs_type == "domain" and not data.get("created_date")) or (obs_type == "ip" and not data.get("network_name")):
+            try:
+                async with httpx.AsyncClient(**get_httpx_kwargs(net_cfg, timeout=6.0, follow_redirects=True)) as client:
+                    resp = await client.get(url, headers={"Accept": "application/rdap+json, application/json"})
+                    if resp.status_code == 200:
+                        rdap = resp.json()
+                        rdap_parsed = self._parse_rdap(rdap, observable, obs_type)
+                        for k, v in rdap_parsed.items():
+                            if v and not data.get(k):
+                                data[k] = v
+                        if not data.get("source"):
+                            data["source"] = "rdap"
+                        data["rdap_endpoint"] = rdap_base
+            except Exception:
+                pass
 
         # 2. Fallback to native `whois` CLI if RDAP failed or missed key fields
-        if not data or (obs_type == "domain" and not data.get("created_date")) or (obs_type == "ip" and not data.get("network_name")):
-            raw_whois = await _run_cli_whois(observable)
+        if not prefer_cli and (not data or (obs_type == "domain" and not data.get("created_date")) or (obs_type == "ip" and not data.get("network_name"))):
+            raw_whois = await _run_cli_whois(observable, selected_whois_server)
             cli_data = _parse_cli_whois(raw_whois, obs_type)
             for k, v in cli_data.items():
                 if v and not data.get(k):
                     data[k] = v
+            if selected_whois_server and cli_data:
+                data["whois_server_used"] = selected_whois_server
 
         if not data:
             return self.not_found(f"No RDAP/WHOIS record found for {observable}")

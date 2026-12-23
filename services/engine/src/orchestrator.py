@@ -333,6 +333,7 @@ async def run_investigation(
             "is_public_ip": is_public_ip(cur_val) if cur_type == "ip" else True,
             "root_observable": norm_value,
             "root_type": obs_type,
+            "network": settings,
         }
 
         tasks = [
@@ -550,6 +551,7 @@ async def run_on_demand_provider(
         "is_public_ip": is_public_ip(target_node["value"]) if target_node["type"] == "ip" else True,
         "root_observable": record["observable"],
         "root_type": record["observable_type"],
+        "network": settings,
     }
 
     res = await _execute_provider(
